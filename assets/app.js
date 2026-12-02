@@ -137,10 +137,45 @@
     return (L + 0.05) / 0.0594 >= 1.05 / (L + 0.05) ? "#181919" : "#FFFFFF";
   }
   function safeUrl(u) { u = String(u || "").trim(); return /^(https?:|mailto:|tel:)/i.test(u) ? u : ""; }
+  // Формули LaTeX: $…$ і \(…\) — у рядку, $$…$$ і \[…\] — окремим блоком.
+  // Перед Markdown ховаємо їх під мітки, щоб Markdown не зіпсував _ і \, а потім повертаємо як текст —
+  // KaTeX перетворює їх на формули вже на сторінці (див. watchMath).
+  var MATH_RE = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$/g;
   function md(text) {
-    var html = window.marked ? window.marked.parseInline(String(text || ""), { breaks: true }) : miniMd(text);
-    if (window.DOMPurify) return window.DOMPurify.sanitize(html, { ADD_ATTR: ["target", "rel"] });
-    return window.marked ? esc(text) : html; // miniMd уже екранує все сам
+    var store = [];
+    var src = String(text || "").replace(MATH_RE, function (m) { store.push(m); return "\uE000" + (store.length - 1) + "\uE001"; });
+    var html = window.marked ? window.marked.parseInline(src, { breaks: true }) : miniMd(src);
+    if (window.DOMPurify) html = window.DOMPurify.sanitize(html, { ADD_ATTR: ["target", "rel"] });
+    else if (window.marked) html = esc(src); // без санітайзера Markdown не рендеримо; miniMd уже екранує все сам
+    return html.replace(/\uE000(\d+)\uE001/g, function (_, i) { return esc(store[+i]); });
+  }
+  function renderMath(root) {
+    if (!window.renderMathInElement) return;
+    try {
+      window.renderMathInElement(root, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "\\[", right: "\\]", display: true },
+          { left: "\\(", right: "\\)", display: false },
+          { left: "$", right: "$", display: false },
+        ],
+        throwOnError: false,
+        strict: "ignore", // кирилиця в \text{…} — без попереджень у консолі
+      });
+    } catch (e) { /* формула з помилкою лишається текстом */ }
+  }
+  // Сторінка перемальовується в багатьох місцях — тож формули рендеримо після кожної зміни DOM
+  function watchMath() {
+    if (!window.MutationObserver || !window.renderMathInElement) return;
+    var queued = false, obs;
+    var run = function () {
+      queued = false;
+      obs.disconnect();
+      renderMath(document.body);
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    };
+    obs = new MutationObserver(function () { if (!queued) { queued = true; requestAnimationFrame(run); } });
+    run();
   }
   // Запасний варіант, якщо бібліотека Markdown не завантажилася: посилання, жирний, код
   function miniMd(text) {
@@ -217,7 +252,8 @@
       if (!line) return null;
       var m = line.match(/^(-?\d+(?:[.,]\d+)?)\s*\|\s*(.+)$/);
       if (!m) return { points: 0, text: line, comment: "" };
-      var parts = m[2].split(/\s+\|\s+/);
+      // «2 | текст |» з порожнім коментарем (так буває, коли AI лишає роздільник) — прибираємо хвостову «|»
+      var parts = m[2].replace(/\s*\|\s*$/, "").split(/\s+\|\s+/);
       return { points: parseFloat(m[1].replace(",", ".")), text: parts[0], comment: parts.slice(1).join(" | ") };
     }).filter(Boolean);
   }
@@ -791,6 +827,8 @@
       list.appendChild(row);
     });
     $("dashGoal").textContent = "рівень старту " + ok + "%";
+    // Пояснення порогу: його задає ID у settings → threshold_ok (за замовчуванням 70)
+    $("dashNote").textContent = (t("dash_note") || "Рівень старту — {ok}% балів у темі: з такою базою заняття підуть комфортно. Нижче — «варто підтягнути»: це підказка, що повторити до курсу, а не перешкода.").replace(/\{ok\}/g, ok);
     $("dashGoal").style.left = ok + "%";
   }
 
@@ -904,6 +942,7 @@
     prepare(data);
     applySettings();
     renderIntro();
+    watchMath();
     $("sourceNote").hidden = !snap;
     // Якщо студент уже проходив квіз — одразу показуємо збережений результат
     var saved = loadSaved();
