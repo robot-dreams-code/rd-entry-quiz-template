@@ -32,7 +32,8 @@ window.QUIZ_CONFIG = {
 
   // "live"     — сторінка читає таблицю напряму, а при помилці показує резервну копію з data/
   // "snapshot" — сторінка читає лише data/*.csv (їх оновлює GitHub Action)
-  // Анонімна статистика: URL веб-застосунку Google Apps Script (scripts/apps-script/README.md).
+  // Анонімна статистика: «Сітка курсів» ставить сюди URL хабу під час публікації; вручну — URL веб-застосунку
+  // Google Apps Script (scripts/apps-script/README.md).
   // Порожньо — квіз нічого не надсилає. Потік задається в посиланні: …/?stream=2
   statsUrl: "",
 
